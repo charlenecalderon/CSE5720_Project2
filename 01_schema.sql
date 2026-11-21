@@ -26,37 +26,27 @@ CREATE TABLE driver (
 
 CREATE TABLE food_offer (
     food_offer_id  SERIAL PRIMARY KEY,
-    food_id        INT NOT NULL
-        REFERENCES food_category(food_id),
-    donor_id       INT NOT NULL
-        REFERENCES donor(donor_id),
+    food_id        INT NOT NULL REFERENCES food_category(food_id),
+    donor_id       INT NOT NULL REFERENCES donor(donor_id),
     use_by_date   DATE NOT NULL,
     donation_date DATE NOT NULL,
-    offer_quantity INT NOT NULL
-        CHECK (offer_quantity > 0),
-
+    offer_quantity INT NOT NULL CHECK (offer_quantity > 0),
     CHECK (use_by_date >= donation_date)
 );
 
 CREATE TABLE allocation (
     allocation_id     SERIAL PRIMARY KEY,
-    food_offer_id     INT NOT NULL
-        REFERENCES food_offer(food_offer_id),
-    site_id           INT NOT NULL
-        REFERENCES partner_site(site_id),
-    allocate_quantity INT NOT NULL
-        CHECK (allocate_quantity > 0),
-
+    food_offer_id     INT NOT NULL REFERENCES food_offer(food_offer_id),
+    site_id           INT NOT NULL REFERENCES partner_site(site_id),
+    allocate_quantity INT NOT NULL CHECK (allocate_quantity > 0),
     UNIQUE (food_offer_id, site_id)
 );
 
 CREATE TABLE pickup (
     pickup_id      SERIAL PRIMARY KEY,
     pickup_date    DATE NOT NULL,
-    food_offer_id  INT NOT NULL
-        REFERENCES food_offer(food_offer_id),
-    driver_id      INT NOT NULL
-        REFERENCES driver(driver_id),
+    food_offer_id  INT NOT NULL REFERENCES food_offer(food_offer_id),
+    driver_id      INT NOT NULL REFERENCES driver(driver_id),
     pickup_status  VARCHAR(20) NOT NULL
         CHECK (
             pickup_status IN
@@ -66,12 +56,9 @@ CREATE TABLE pickup (
 
 CREATE TABLE delivery (
     delivery_id        SERIAL PRIMARY KEY,
-    driver_id          INT NOT NULL
-        REFERENCES driver(driver_id),
-    allocation_id      INT NOT NULL
-        REFERENCES allocation(allocation_id),
-    delivered_quantity INT NOT NULL
-        CHECK (delivered_quantity >= 0),
+    driver_id          INT NOT NULL REFERENCES driver(driver_id),
+    allocation_id      INT NOT NULL REFERENCES allocation(allocation_id),
+    delivered_quantity INT NOT NULL CHECK (delivered_quantity >= 0),
     delivery_status    VARCHAR(20) NOT NULL
         CHECK (
             delivery_status IN
