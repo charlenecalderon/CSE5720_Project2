@@ -1,5 +1,5 @@
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg
@@ -36,6 +36,137 @@ def health():
             {"error": "Database connection failed"}
         ), 500
 
+@app.route("/offers", methods = ["GET"])
+def get_offers():
+    search = request.args.get("search", "")
+    search_pattern = "%" + search + "%"
+
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                SELECT
+                    fo.food_offer_id,
+                    d.donor_name,
+                    fc.food_name,
+                    fc.food_type,
+                    fo.offer_quantity,
+                    fo.donation_date,
+                    fo.use_by_date,
+                    als.remaining_quantity
+                FROM food_offer AS fo
+                JOIN donor AS d
+                    ON fo.donor_id = d.donor_id
+                JOIN food_category AS fc
+                    ON fo.food_id = fc.food_id
+                JOIN allocation_summary AS als
+                    ON fo.food_offer_id = als.food_offer_id
+                WHERE fo.use_by_date >= CURRENT_DATE
+                    AND als.remaining_quantity > 0
+                    AND (
+                        fc.food_name ILIKE %s
+                        OR d.donor_name ILIKE %s
+                        OR fc.food_type ILIKE %s
+                    )
+                ORDER BY fo.use_by_date ASC,
+                         fo.food_offer_id ASC
+                """, (search_pattern, search_pattern, search_pattern))
+
+                offers = cursor.fetchall()
+
+            return jsonify(offers), 200
+
+    except psycopg.Error:
+        app.logger.exception("Failed to retrieve food offers")
+        return jsonify(
+            {"error": "Unable to retrieve food offers"}
+        ), 500
+
+
+@app.route("/allocations", methods=["POST"])
+def create_allocation():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify(
+            {"error": "Invalid or missing JSON input"}
+        ), 400
+
+    food_offer_id = data.get("food_offer_id")
+    site_id = data.get("site_id")
+    allocate_quantity = data.get("allocate_quantity")
+
+    # Validate input
+    for value in (food_offer_id, site_id, allocate_quantity):
+        if type(value) is not int or value <= 0:
+            return jsonify(
+                {"error": "All fields must be positive integers"}
+            ), 400
+
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+
+                # Check remaining food quantity
+                cursor.execute("""
+                    SELECT als.remaining_quantity
+                    FROM allocation_summary AS als
+                    JOIN food_offer AS fo
+                        ON als.food_offer_id = fo.food_offer_id
+                    WHERE fo.food_offer_id = %s
+                        AND fo.use_by_date >= CURRENT_DATE
+                """, (food_offer_id,))
+
+                offer = cursor.fetchone()
+
+                if offer is None:
+                    return jsonify(
+                        {"error": "Food offer does not exist or has expired"}
+                    ), 404
+
+                if allocate_quantity > offer["remaining_quantity"]:
+                    return jsonify(
+                        {"error": "Not enough food remaining"}
+                    ), 400
+
+                # Insert the new allocation
+                cursor.execute("""
+                    INSERT INTO allocation (
+                        food_offer_id,
+                        site_id,
+                        allocate_quantity
+                    )
+                    VALUES (%s, %s, %s)
+                    RETURNING allocation_id,
+                              food_offer_id,
+                              site_id,
+                              allocate_quantity
+                """, (food_offer_id, site_id, allocate_quantity))
+
+                allocation = cursor.fetchone()
+
+            conn.commit()
+
+        return jsonify({
+            "message": "Allocation created successfully",
+            "allocation": allocation
+        }), 201
+
+    except psycopg.errors.ForeignKeyViolation:
+        return jsonify(
+            {"error": "Invalid food offer or partner site ID"}
+        ), 400
+
+    except psycopg.errors.UniqueViolation:
+        return jsonify(
+            {"error": "This site already has an allocation for this offer"}
+        ), 409
+
+    except psycopg.Error:
+        app.logger.exception("Failed to create allocation")
+        return jsonify(
+            {"error": "Database operation failed"}
+        ), 500
 
 if __name__ == "__main__":
     app.run()
