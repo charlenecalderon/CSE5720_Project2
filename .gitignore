@@ -1,2 +1,5 @@
 .DS_Store
 CSE5720_Project2.zip
+.env
+.venv/
+__pycache__/
