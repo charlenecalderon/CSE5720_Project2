@@ -1,13 +1,34 @@
 
 from flask import Flask, jsonify, request
+from flask.json.provider import DefaultJSONProvider
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg
+import datetime
 import os
 
 load_dotenv()
 
-app = Flask(__name__)
+
+# date format
+class ISODateJSONProvider(DefaultJSONProvider):
+    @staticmethod
+    def default(o):
+        if isinstance(o, datetime.date):
+            return o.isoformat()
+        return DefaultJSONProvider.default(o)
+
+
+# frontend folder
+FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
+
+app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
+app.json = ISODateJSONProvider(app)
+
+
+@app.route("/", methods=["GET"])
+def index():
+    return app.send_static_file("index.html")
 
 
 def get_connection():
@@ -40,6 +61,7 @@ def health():
 def get_offers():
     search = request.args.get("search", "")
     search_pattern = "%" + search + "%"
+    food_type = request.args.get("type", "")
 
     try:
         with get_connection() as conn:
@@ -68,9 +90,11 @@ def get_offers():
                         OR d.donor_name ILIKE %s
                         OR fc.food_type ILIKE %s
                     )
+                    AND (%s = '' OR fc.food_type = %s)
                 ORDER BY fo.use_by_date ASC,
                          fo.food_offer_id ASC
-                """, (search_pattern, search_pattern, search_pattern))
+                """, (search_pattern, search_pattern, search_pattern,
+                      food_type, food_type))
 
                 offers = cursor.fetchall()
 
@@ -80,6 +104,26 @@ def get_offers():
         app.logger.exception("Failed to retrieve food offers")
         return jsonify(
             {"error": "Unable to retrieve food offers"}
+        ), 500
+
+@app.route("/sites", methods=["GET"])
+def get_sites():
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                SELECT site_id, site_name
+                FROM partner_site
+                ORDER BY site_name ASC
+                """)
+                sites = cursor.fetchall()
+
+        return jsonify(sites), 200
+
+    except psycopg.Error:
+        app.logger.exception("Failed to retrieve partner sites")
+        return jsonify(
+            {"error": "Unable to retrieve partner sites"}
         ), 500
 
 
@@ -144,6 +188,11 @@ def create_allocation():
                 """, (food_offer_id, site_id, allocate_quantity))
 
                 allocation = cursor.fetchone()
+
+                # remaining quantity
+                allocation["remaining_quantity"] = (
+                    offer["remaining_quantity"] - allocate_quantity
+                )
 
             conn.commit()
 
