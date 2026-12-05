@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Available Food Offers</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="mock-banner" class="mock-banner" hidden>Demo: showing sample data, not the live database.</div>
+  <header>
+    <h1>Local Food Rescue Network</h1>
+    <nav>
+      <a href="index.html" class="active">Find Food</a>
+      <a href="claim.html">Claim Food</a>
+    </nav>
+  </header>
+
+  <main>
+    <h2>Available Food Offers</h2>
+    <p class="sub">Unexpired donations, soonest use-by date first.</p>
+
+    <div class="card">
+      <form id="search-form" class="filters">
+        <input id="search" type="search" placeholder="Search by food or donor (Example: rice, Fresh Market)">
+        <select id="type">
+          <option value="">All categories</option>
+          <option>Produce</option>
+          <option>Bakery</option>
+          <option>Canned Goods</option>
+          <option>Dairy</option>
+          <option>Grains</option>
+          <option>Meat</option>
+        </select>
+        <button type="submit">Search</button>
+      </form>
+
+      <div id="results"></div>
+    </div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    const resultsEl = document.getElementById("results");
+    const form = document.getElementById("search-form");
+    const button = form.querySelector("button");
+    document.getElementById("mock-banner").hidden = !USE_MOCK;
+
+    const escape = (s) => String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function daysUntil(dateStr) {
+      return Math.round((new Date(dateStr) - new Date(day(0))) / 86400000);
+    }
+
+    function render(offers) {
+      if (offers.length === 0) {
+        resultsEl.innerHTML =
+          '<div class="status">No food offers match your search. Try a different word or category.</div>';
+        return;
+      }
+      const rows = offers.map((o) => {
+        const left = daysUntil(o.use_by_date);
+        const soon = left <= 2;
+        const canClaim = o.remaining_quantity > 0;
+        return `<tr>
+          <td>#${o.food_offer_id}</td>
+          <td>${escape(o.food_name)}</td>
+          <td>${escape(o.food_type)}</td>
+          <td>${escape(o.donor_name)}</td>
+          <td class="num">${o.offer_quantity}</td>
+          <td class="num ${canClaim ? "" : "none-left"}">${o.remaining_quantity}</td>
+          <td class="${soon ? "soon" : ""}">${o.use_by_date}${soon ? ` (${left === 0 ? "today" : left + "d"})` : ""}</td>
+          <td>${canClaim
+              ? `<a class="btn small" href="claim.html?offer=${o.food_offer_id}">Claim</a>`
+              : '<span class="none-left">Fully claimed</span>'}</td>
+        </tr>`;
+      }).join("");
+      resultsEl.innerHTML = `
+        <p class="sub">${offers.length} offer${offers.length === 1 ? "" : "s"} found</p>
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th>ID</th><th>Food</th><th>Category</th><th>Donor</th>
+            <th class="num">Offered</th><th class="num">Remaining</th>
+            <th>Use by</th><th></th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>`;
+    }
+
+    async function load() {
+      resultsEl.innerHTML = '<div class="status">Loading offers…</div>';
+      button.disabled = true;
+      try {
+        const offers = await getOffers({
+          search: document.getElementById("search").value,
+          type: document.getElementById("type").value,
+        });
+        render(offers);
+      } catch (err) {
+        resultsEl.innerHTML = `<div class="error">Could not load offers: ${escape(err.message)}</div>`;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", (e) => { e.preventDefault(); load(); });
+    document.getElementById("type").addEventListener("change", load);
+    load();
+  </script>
+</body>
+</html>

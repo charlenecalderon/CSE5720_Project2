@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claim Food Offer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="mock-banner" class="mock-banner" hidden>Demo mode: showing sample data, not the live database.</div>
+  <header>
+    <h1>Local Food Rescue Network</h1>
+    <nav>
+      <a href="index.html">Find Food</a>
+      <a href="claim.html" class="active">Claim Food</a>
+    </nav>
+  </header>
+
+  <main>
+    <h2>Claim a Food Offer</h2>
+    <p class="sub">Allocate part of a donation to a partner site.</p>
+
+    <div class="card" style="max-width: 520px;">
+      <div id="offer-box" class="offer-box" hidden></div>
+
+      <form id="claim-form" novalidate>
+        <div class="field">
+          <label for="offer">Food offer ID</label>
+          <input id="offer" type="number" min="1" placeholder="Example: 5">
+        </div>
+        <div class="field">
+          <label for="site">Partner site</label>
+          <select id="site"><option value="">Loading sites…</option></select>
+        </div>
+        <div class="field">
+          <label for="qty">Quantity to claim</label>
+          <input id="qty" type="number" min="1" placeholder="Example: 25">
+          <div id="qty-hint" class="hint"></div>
+        </div>
+        <button type="submit">Submit claim</button>
+      </form>
+
+      <div id="message"></div>
+    </div>
+  </main>
+
+  <script src="api.js"></script>
+  <script>
+    const form = document.getElementById("claim-form");
+    const button = form.querySelector("button");
+    const offerInput = document.getElementById("offer");
+    const siteSelect = document.getElementById("site");
+    const qtyInput = document.getElementById("qty");
+    const messageEl = document.getElementById("message");
+    const offerBox = document.getElementById("offer-box");
+    const qtyHint = document.getElementById("qty-hint");
+    document.getElementById("mock-banner").hidden = !USE_MOCK;
+
+    const escape = (s) => String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const showError = (msg) => { messageEl.innerHTML = `<div class="error">${escape(msg)}</div>`; };
+
+    let sites = [];
+
+    // show offer
+    async function showOffer() {
+      const id = Number(offerInput.value);
+      offerBox.hidden = true;
+      qtyHint.textContent = "";
+      if (!id) return;
+      try {
+        const offer = (await getOffers()).find((o) => o.food_offer_id === id);
+        if (!offer) {
+          offerBox.hidden = false;
+          offerBox.textContent = `Offer #${id} is not available (expired or does not exist).`;
+          return;
+        }
+        offerBox.hidden = false;
+        offerBox.innerHTML = `<strong>#${offer.food_offer_id} ${escape(offer.food_name)}</strong>
+          from ${escape(offer.donor_name)} · use by ${offer.use_by_date}`;
+        qtyHint.textContent = `${offer.remaining_quantity} units still available`;
+        qtyInput.max = offer.remaining_quantity;
+      } catch { /* details are optional; the submit will still report errors */ }
+    }
+
+    async function loadSites() {
+      try {
+        sites = await getSites();
+        siteSelect.innerHTML = '<option value="">Choose a site…</option>' +
+          sites.map((s) => `<option value="${s.site_id}">${escape(s.site_name)}</option>`).join("");
+      } catch (err) {
+        siteSelect.innerHTML = '<option value="">Could not load sites</option>';
+        showError(`Could not load partner sites: ${err.message}`);
+      }
+    }
+
+    // validate input
+    function validate() {
+      const offer = offerInput.value.trim();
+      const site = siteSelect.value;
+      const qty = qtyInput.value.trim();
+      if (!offer || !site || !qty) return "Please fill in the offer ID, site, and quantity.";
+      if (!Number.isInteger(Number(offer)) || Number(offer) < 1) return "Offer ID must be a positive whole number.";
+      if (!Number.isInteger(Number(qty)) || Number(qty) < 1) return "Quantity must be a whole number greater than 0.";
+      return null;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      messageEl.innerHTML = "";
+      const problem = validate();
+      if (problem) return showError(problem);
+
+      button.disabled = true;
+      button.textContent = "Submitting…";
+      try {
+        const result = await createAllocation({
+          food_offer_id: Number(offerInput.value),
+          site_id: Number(siteSelect.value),
+          allocate_quantity: Number(qtyInput.value),
+        });
+        const siteName = sites.find((s) => s.site_id === result.site_id)?.site_name ?? `Site #${result.site_id}`;
+        messageEl.innerHTML = `<div class="success">
+          <h3>Claim confirmed</h3>
+          <div>Confirmation ID: <strong>#${result.allocation_id}</strong></div>
+          <div>${result.allocate_quantity} units of offer #${result.food_offer_id} → ${escape(siteName)}</div>
+          <div>Units left on this offer: ${result.remaining_quantity}</div>
+        </div>`;
+        form.reset();
+        offerBox.hidden = true;
+        qtyHint.textContent = "";
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        button.disabled = false;
+        button.textContent = "Submit claim";
+      }
+    });
+
+    offerInput.addEventListener("change", showOffer);
+
+    // pre-fill offer
+    const fromSearch = new URLSearchParams(location.search).get("offer");
+    if (fromSearch) { offerInput.value = fromSearch; showOffer(); }
+    loadSites();
+  </script>
+</body>
+</html>
