@@ -1,16 +1,16 @@
 
 from flask import Flask, jsonify, request
-from flask.json.provider import DefaultJSONProvider
+from flask.json.provider import DefaultJSONProvider  # for date format
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 import psycopg
-import datetime
+import datetime  # for date format
 import os
 
 load_dotenv()
 
 
-# date format
+# dates as yyyy-mm-dd for frontend
 class ISODateJSONProvider(DefaultJSONProvider):
     @staticmethod
     def default(o):
@@ -19,7 +19,7 @@ class ISODateJSONProvider(DefaultJSONProvider):
         return DefaultJSONProvider.default(o)
 
 
-# frontend folder
+# serve frontend pages from flask
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
@@ -61,7 +61,7 @@ def health():
 def get_offers():
     search = request.args.get("search", "")
     search_pattern = "%" + search + "%"
-    food_type = request.args.get("type", "")
+    food_type = request.args.get("type", "")  # category dropdown
 
     try:
         with get_connection() as conn:
@@ -90,7 +90,7 @@ def get_offers():
                         OR d.donor_name ILIKE %s
                         OR fc.food_type ILIKE %s
                     )
-                    AND (%s = '' OR fc.food_type = %s)
+                    AND (%s = '' OR fc.food_type = %s)  -- category filter
                 ORDER BY fo.use_by_date ASC,
                          fo.food_offer_id ASC
                 """, (search_pattern, search_pattern, search_pattern,
@@ -106,6 +106,7 @@ def get_offers():
             {"error": "Unable to retrieve food offers"}
         ), 500
 
+# site list for claim page dropdown
 @app.route("/sites", methods=["GET"])
 def get_sites():
     try:
@@ -189,7 +190,7 @@ def create_allocation():
 
                 allocation = cursor.fetchone()
 
-                # remaining quantity
+                # units left for claim page
                 allocation["remaining_quantity"] = (
                     offer["remaining_quantity"] - allocate_quantity
                 )
